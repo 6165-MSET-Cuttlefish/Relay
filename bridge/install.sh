@@ -865,6 +865,8 @@ else
     # network, including the way you'd use to fix it. The robot network needs
     # no gateway at all: the hub is reached at a fixed address on-link.
     nmcli connection modify "$TARGET_SSID" ipv4.never-default yes ipv6.never-default yes
+    nmcli connection modify "$TARGET_SSID" 802-11-wireless.powersave 2 \
+        || warning "Could not turn Wi-Fi power saving off on '${TARGET_SSID}'."
 
     # Persist config for --auto replay. Deliberately excludes WIFI_PASS -
     # it already lives in NetworkManager's own 600-permission keyfile;
@@ -935,6 +937,23 @@ if nmcli -t -f NAME connection show 2>/dev/null | grep -Fxq -- "$TARGET_SSID"; t
             warning "  a default route via ${DEVICE_IP} will break every path off the robot network."
         fi
     fi
+    # Wi-Fi power saving off on the robot link (2 = disable). With it on, the
+    # adapter sleeps between beacons and the hub holds traffic for it, so adb
+    # and dashboard data arrive in bursts on a link that is already the weak
+    # hop. A profile left at the driver's default is switched here, so an
+    # unattended update fixes existing bridges; it applies the next time the
+    # robot Wi-Fi is joined, never by dropping a link that is in use.
+    POWERSAVE_WAS="$(nmcli -g 802-11-wireless.powersave connection show "$TARGET_SSID" 2>/dev/null | head -n1)"
+    case "$POWERSAVE_WAS" in
+        2|disable*) ;;
+        *)
+            if nmcli connection modify "$TARGET_SSID" 802-11-wireless.powersave 2; then
+                important "Robot profile '${TARGET_SSID}': Wi-Fi power saving turned off (was '${POWERSAVE_WAS:-unknown}'); applies at the next join."
+            else
+                warning "Could not turn Wi-Fi power saving off on '${TARGET_SSID}'."
+            fi
+            ;;
+    esac
 else
     warning "NetworkManager profile '${TARGET_SSID}' not found - skipping the never-default check."
 fi

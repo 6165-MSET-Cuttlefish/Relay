@@ -180,6 +180,9 @@ nmcli connection modify id "$NEW_SSID" \
     connection.autoconnect yes \
     ipv4.never-default yes \
     ipv6.never-default yes
+# Wi-Fi power saving off on the robot link (2 = disable): see install.sh.
+nmcli connection modify id "$NEW_SSID" 802-11-wireless.powersave 2 \
+    || echo "WARNING: could not turn Wi-Fi power saving off on '$NEW_SSID'." >&2
 
 # Keep the other hubs' profiles: the watchdog falls back to any of them while
 # the new hub is off, and switching back is just a re-run. But stop
