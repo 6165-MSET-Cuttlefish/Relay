@@ -238,19 +238,25 @@ connect_adb() {
     return 1
 }
 
-is_adb_alive() {
-    # `get-state` exits 0 for states that are emphatically not "ready":
-    # `offline` (radio link or hub rebooting) and `unauthorized` (ADB
-    # debugging prompt never accepted on the hub) both return success. Treating
-    # exit status alone as liveness therefore reported a healthy bridge while
-    # laptops could not deploy, and - worse - skipped the reconnect that would
-    # have fixed it. Compare the reported state to `device`, which is the only
-    # value that means adb can actually talk to the hub.
-    [ "$(adb -H 127.0.0.1 -P "$ADB_PORT" -s "$DEVICE_IP:$DEVICE_PORT" get-state 2>/dev/null)" = "device" ]
+# The state adb reports for the hub, or nothing. Only a line that is exactly a
+# state counts: an adb run through an emulator (box64 on an arm64 bridge) can
+# print its own warnings on stdout ahead of the answer, and comparing the whole
+# output to "device" then failed on every check, so the watchdog re-ran
+# `adb connect` every 5 seconds forever and never logged a healthy tick or a
+# real offline/unauthorized state.
+adb_state() {
+    adb -H 127.0.0.1 -P "$ADB_PORT" -s "$DEVICE_IP:$DEVICE_PORT" get-state 2>/dev/null \
+        | tr -d '\r' \
+        | grep -Ex 'device|offline|unauthorized|authorizing|connecting|bootloader|recovery|sideload|rescue|host' \
+        | tail -n 1
 }
 
-adb_state() {
-    adb -H 127.0.0.1 -P "$ADB_PORT" -s "$DEVICE_IP:$DEVICE_PORT" get-state 2>/dev/null
+# `get-state` exits 0 for states that are emphatically not "ready": `offline`
+# (radio link or hub rebooting) and `unauthorized` (ADB debugging prompt never
+# accepted on the hub) both return success. `device` is the only value that
+# means adb can actually talk to the hub.
+is_adb_alive() {
+    [ "$(adb_state)" = "device" ]
 }
 
 wait_for_adb_server
