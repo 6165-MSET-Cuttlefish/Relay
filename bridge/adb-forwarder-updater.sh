@@ -135,8 +135,15 @@ if [ -z "$REMOTE_VERSION" ]; then
     exit 0
 fi
 
+# An empty or garbled installed-version counts as 0. Read as-is it made every
+# comparison fail ("not newer than this bridge's ()"), so a bridge whose file
+# was written empty once never updated again.
 LOCAL_VERSION="0"
-[ -f "$INSTALLED_VERSION_FILE" ] && LOCAL_VERSION="$(cat "$INSTALLED_VERSION_FILE")"
+[ -s "$INSTALLED_VERSION_FILE" ] && LOCAL_VERSION="$(head -n 1 "$INSTALLED_VERSION_FILE" | tr -d '[:space:]')"
+if ! version_is_parseable "$LOCAL_VERSION"; then
+    log "installed-version reads '${LOCAL_VERSION}', not a version - treating this bridge as VERSION 0."
+    LOCAL_VERSION="0"
+fi
 
 if [ "$REMOTE_VERSION" = "$LOCAL_VERSION" ]; then
     log "Already at VERSION ${LOCAL_VERSION}. Nothing to do."
