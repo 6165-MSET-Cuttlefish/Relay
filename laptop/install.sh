@@ -792,6 +792,8 @@ GUARD_EOF
         <string>-o</string>
         <string>ExitOnForwardFailure=yes</string>
         <string>-o</string>
+        <string>Compression=yes</string>
+        <string>-o</string>
         <string>ServerAliveInterval=15</string>
         <string>-o</string>
         <string>ServerAliveCountMax=3</string>
@@ -824,6 +826,8 @@ GUARD_EOF
         <string>StrictHostKeyChecking=accept-new</string>
         <string>-o</string>
         <string>ExitOnForwardFailure=yes</string>
+        <string>-o</string>
+        <string>Compression=yes</string>
         <string>-o</string>
         <string>ServerAliveInterval=15</string>
         <string>-o</string>
@@ -1220,7 +1224,7 @@ PRUNE_EOF
     else
         TUNNEL_CMD=("$(cygpath -w "$(command -v sshpass)")" -f "$(cygpath -w "$PASSFILE")" "$SSH_BIN_WIN" -N)
     fi
-    TUNNEL_CMD+=(-o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "${TUNNEL_FORWARDS[@]}" "${REMOTE_USER}@${REMOTE_HOST}")
+    TUNNEL_CMD+=(-o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes -o Compression=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "${TUNNEL_FORWARDS[@]}" "${REMOTE_USER}@${REMOTE_HOST}")
     COMMAND_FILE="${INSTALL_DIR}/adb-tunnel-${SAFE_HOST}.args"
     printf '%s\n' "${TUNNEL_CMD[@]}" > "$COMMAND_FILE"
     TUNNEL_LINE=""
@@ -1404,7 +1408,7 @@ linux)
             -L "${DASH_WS_LOCAL_PORT}:${ROBOT_IP}:${DASH_WS_REMOTE_PORT}"
             -L "${HUB_8092_LOCAL_PORT}:${ROBOT_IP}:${HUB_8092_REMOTE_PORT}"
         )
-        LINUX_OPTS=(-N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+        LINUX_OPTS=(-N -o ExitOnForwardFailure=yes -o Compression=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
         if [ "$AUTH_CHOICE" = "1" ]; then
             LINUX_SSH=(ssh -i "$KEY" -o BatchMode=yes "${LINUX_OPTS[@]}" "${LINUX_FORWARDS[@]}" "${REMOTE_USER}@${REMOTE_HOST}")
         else
