@@ -1108,6 +1108,121 @@ else
     systemctl enable --now adb-forwarder-connect.service
 fi
 
+# --- Dashboard fan-out: one FTC Dashboard connection to the hub for every viewer ---
+# Each dashboard tab otherwise opens its own websocket to the hub through the
+# SSH forward, and the hub sends all its telemetry once per tab over its own
+# Wi-Fi - the radio the Driver Station's gamepads share. relay-dash-fanout.py
+# holds one connection and copies it to every viewer (its header explains what
+# it does with each message). Laptops need no change: a NAT rule sends anything
+# on this host bound for the hub's dashboard port to the fan-out instead, except
+# the fan-out's own connection, which is told apart by its user.
+#
+# It fails open. The rule exists only while the service runs and only after a
+# check that connections really arrive at the fan-out; anything missing (python3,
+# nft, the file) leaves the direct path exactly as it was. DASH_FANOUT=0 in
+# config.env turns it off.
+DASH_SRC="${SCRIPT_DIR}/relay-dash-fanout.py"
+DASH_PATH="/usr/local/bin/relay-dash-fanout.py"
+DASH_REDIRECT="/usr/local/bin/relay-dash-redirect.sh"
+DASH_UNIT="/etc/systemd/system/adb-forwarder-dash.service"
+DASH_USER="relay-dash"
+DASH_PORT=18000
+DASH_HUB_PORT=8000
+if [ ! -f "$DASH_SRC" ]; then
+    curl -fsSL --max-time 15 -o "$DASH_SRC" \
+        "https://raw.githubusercontent.com/6165-MSET-Cuttlefish/Relay/main/bridge/relay-dash-fanout.py" \
+        || warning "Could not download relay-dash-fanout.py - the dashboard fan-out will not be installed this run."
+fi
+DASH_PYTHON="$(command -v python3 || true)"
+DASH_NFT="$(command -v nft || true)"
+[ -n "$DASH_NFT" ] || { [ -x /usr/sbin/nft ] && DASH_NFT=/usr/sbin/nft; }
+if [ ! -s "$DASH_SRC" ]; then
+    :
+elif [ -z "$DASH_PYTHON" ] || [ -z "$DASH_NFT" ]; then
+    warning "Dashboard fan-out not installed: it needs python3 and nft (python3: ${DASH_PYTHON:-missing}, nft: ${DASH_NFT:-missing})."
+elif ! "$DASH_PYTHON" -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$DASH_SRC" 2>/dev/null; then
+    warning "relay-dash-fanout.py does not parse, not installing it."
+else
+    id "$DASH_USER" >/dev/null 2>&1 \
+        || useradd --system --no-create-home --shell /usr/sbin/nologin "$DASH_USER" 2>/dev/null \
+        || warning "Could not create the ${DASH_USER} user."
+    if id "$DASH_USER" >/dev/null 2>&1; then
+        install -m 755 "$DASH_SRC" "$DASH_PATH"
+        cat > "$DASH_REDIRECT" <<EOF
+#!/bin/bash
+# Written by Relay's bridge/install.sh. "on": send this host's connections to the
+# hub's dashboard port to the fan-out, but only once one provably arrives there.
+# "off": remove that. Never fails the unit that calls it: the direct path to the
+# hub is always the fallback.
+CONFIG_FILE="/etc/adb-forwarder/config.env"
+[ -f "\$CONFIG_FILE" ] && source "\$CONFIG_FILE"
+NFT="${DASH_NFT}"
+say() { echo "[\$(date '+%Y-%m-%d %H:%M:%S')] [dash-fanout] \$*" | tee -a "\${LOG_FILE:-/dev/null}"; }
+off() { "\$NFT" delete table ip relay_dash 2>/dev/null; return 0; }
+case "\$1" in
+    off) off ;;
+    on)
+        off
+        [ "\${DASH_FANOUT:-1}" = "0" ] && { say "DASH_FANOUT=0: dashboard connections go straight to the hub."; exit 0; }
+        [ -n "\$DEVICE_IP" ] || { say "no DEVICE_IP in \$CONFIG_FILE: not redirecting."; exit 0; }
+        uid="\$(id -u ${DASH_USER} 2>/dev/null)" || { say "no ${DASH_USER} user: not redirecting."; exit 0; }
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            ss -ltn 2>/dev/null | grep -q ":${DASH_PORT} " && break
+            sleep 0.5
+        done
+        if ! "\$NFT" -f - <<RULES
+table ip relay_dash {
+    chain output {
+        type nat hook output priority -100; policy accept;
+        ip daddr \$DEVICE_IP tcp dport ${DASH_HUB_PORT} meta skuid != \$uid redirect to :${DASH_PORT}
+    }
+}
+RULES
+        then
+            say "could not add the NAT rule: dashboard connections go straight to the hub."
+            off
+            exit 0
+        fi
+        if curl -s --max-time 4 "http://\$DEVICE_IP:${DASH_HUB_PORT}/relay-health" 2>/dev/null | grep -q "relay-dash ok"; then
+            say "dashboard connections to \$DEVICE_IP:${DASH_HUB_PORT} now share one hub connection."
+        else
+            off
+            say "a test connection did not arrive at the fan-out: rule removed, dashboard connections go straight to the hub."
+        fi
+        ;;
+esac
+exit 0
+EOF
+        chmod 755 "$DASH_REDIRECT"
+        cat > "$DASH_UNIT" <<EOF
+[Unit]
+Description=One FTC Dashboard connection to the Control Hub, shared by every viewer
+After=network.target
+
+[Service]
+Type=simple
+User=${DASH_USER}
+ExecStart=${DASH_PYTHON} ${DASH_PATH} --port ${DASH_PORT} --hub ${DEVICE_IP} --hub-port ${DASH_HUB_PORT}
+# "+" runs these two as root: only root may change NAT rules.
+ExecStartPost=+${DASH_REDIRECT} on
+ExecStopPost=+${DASH_REDIRECT} off
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+        systemctl daemon-reload
+        systemctl enable adb-forwarder-dash.service >/dev/null 2>&1 || true
+        systemctl restart adb-forwarder-dash.service \
+            || warning "adb-forwarder-dash.service did not start; dashboard connections go straight to the hub."
+    fi
+fi
+
 # --- Install/refresh the nightly updater (idempotent either way) ---
 UPDATER_SRC="${SCRIPT_DIR}/adb-forwarder-updater.sh"
 if [ -f "$UPDATER_SRC" ]; then

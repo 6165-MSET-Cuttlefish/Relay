@@ -38,6 +38,9 @@ MANAGED_PATHS=(
     /etc/systemd/system/adb-forwarder-updater.timer
     /etc/polkit-1/rules.d/50-adb-forwarder-nm.rules
     /etc/logrotate.d/adb-forwarder
+    /usr/local/bin/relay-dash-fanout.py
+    /usr/local/bin/relay-dash-redirect.sh
+    /etc/systemd/system/adb-forwarder-dash.service
     /usr/local/bin/adb
 )
 TMP_DIR="$(mktemp -d)"
